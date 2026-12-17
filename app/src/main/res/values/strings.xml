@@ -17,7 +17,8 @@
     <string name="dashboard_status_not_ready">Tidak Tersedia</string>
     <string name="dashboard_info_hint">Pastikan tidak ada aplikasi floating atau perekam layar aktif.</string>
     <string name="dashboard_status_cbt_server">Server Ujian</string>
-    <string name="dashboard_status_api_password">API Password</string>
+    <string name="dashboard_status_sesi">Sesi Ujian</string>
+    <string name="dashboard_status_sesi_open">Dibuka</string>
     <string name="dashboard_status_online">Online</string>
     <string name="dashboard_status_offline">Offline</string>
     <string name="dashboard_status_valid">Tersedia</string>
@@ -26,6 +27,14 @@
     <string name="dashboard_status_expired">Kedaluwarsa</string>
     <string name="dashboard_btn_start">Start Ujian</string>
     <string name="dashboard_btn_enter">Masuk Ujian</string>
+    <string name="dashboard_btn_waiting">Menunggu Sesi Ujian</string>
+    <string name="dashboard_btn_logout">Keluar</string>
+
+    <!-- Login -->
+    <string name="login_title">Masuk Siswa</string>
+    <string name="login_subtitle">Masukkan ID yayasan kamu. ID disimpan di perangkat ini.</string>
+    <string name="login_placeholder">ID Yayasan</string>
+    <string name="login_button">Masuk</string>
 
     <!-- Splash -->
     <string name="splash_caption">PLATFORM UJIAN BERBASIS DIGITAL</string>

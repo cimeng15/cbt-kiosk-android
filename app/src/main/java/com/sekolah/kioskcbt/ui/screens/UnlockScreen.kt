@@ -69,8 +69,8 @@ private const val MAX_ATTEMPTS = 3
  *
  * Aturan:
  *  - Maksimum [MAX_ATTEMPTS] percobaan, setelah itu `lockedOut = true`.
- *  - Password dibandingkan dengan `KioskConfig.exitPassword`.
- *  - Jika config kedaluwarsa (`isExpired`), tetap boleh keluar.
+ *  - Password dibandingkan dengan `KioskConfig.exitPassword` (kosong = unlock manual mati).
+ *  - Hanya muncul saat sesi masih aktif; sesi berakhir = exit tanpa password (lihat KioskActivity.onExitClick).
  *
  * ── Penyesuaian tema ──
  * Sebelumnya layar ini memakai `background.copy(alpha = 0.95f)` sehingga di
@@ -104,10 +104,9 @@ fun UnlockScreen(
         keyboard?.hide()
         scope.launch {
             val config = withContext(Dispatchers.IO) { ConfigStore.getConfig(context) }
-            val expired = config?.isExpired() ?: true
-            val correct = config != null && password == config.exitPassword
+            val correct = config != null && config.exitPassword.isNotEmpty() && password == config.exitPassword
             isChecking = false
-            if (correct || expired) {
+            if (correct) {
                 onSuccess()
             } else {
                 val newAttempts = attempts + 1

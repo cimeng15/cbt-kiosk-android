@@ -20,12 +20,15 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import com.sekolah.kioskcbt.data.BackendApi
 import com.sekolah.kioskcbt.data.ConfigStore
 import com.sekolah.kioskcbt.security.LockTaskManager
 import com.sekolah.kioskcbt.setup.SetupActivity
 import com.sekolah.kioskcbt.ui.screens.KioskScreen
 import com.sekolah.kioskcbt.ui.screens.UnlockScreen
 import com.sekolah.kioskcbt.ui.theme.KioskCBTTheme
+import kotlinx.coroutines.launch
 
 /**
  * Activity mode ujian terkunci.
@@ -48,6 +51,7 @@ class KioskActivity : ComponentActivity() {
 
     private var showUnlock by mutableStateOf(false)
     private var configUrl by mutableStateOf("")
+    private var checkingExit = false
     private var isExiting = false  // flag supaya onPause/onStop tidak fight saat keluar
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,7 +79,7 @@ class KioskActivity : ComponentActivity() {
                 } else {
                     KioskScreen(
                         url = configUrl,
-                        onUnlockClick = { showUnlock = true },
+                        onUnlockClick = { onExitClick() },
                     )
                 }
             }
@@ -83,6 +87,28 @@ class KioskActivity : ComponentActivity() {
 
         ConfigStore.appendLog(this, "Kiosk started: $configUrl")
         startLockTaskWithRetry()
+    }
+
+    /**
+     * Tombol exit: sesi sudah berakhir (`terkunci=false`) → keluar tanpa password.
+     * Sesi masih aktif atau API gagal → minta password pengawas (fail-closed).
+     * Kiosk tidak pernah lepas sendiri, supaya siswa yang telat tetap bisa melanjutkan.
+     */
+    private fun onExitClick() {
+        if (checkingExit) return
+        checkingExit = true
+        Toast.makeText(this, "Mengecek sesi ujian…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val sesi = ConfigStore.getProfile(this@KioskActivity)?.first
+                ?.let { BackendApi.fetchSesiSiswa(it).getOrNull() }
+            checkingExit = false
+            if (sesi != null && !sesi.terkunci) {
+                ConfigStore.appendLog(this@KioskActivity, "Sesi berakhir (${sesi.alasan}) — exit tanpa password")
+                handleUnlockSuccess()
+            } else {
+                showUnlock = true
+            }
+        }
     }
 
     // ═══════════════════════════════════
@@ -205,7 +231,7 @@ class KioskActivity : ComponentActivity() {
     private fun handleUnlockSuccess() {
         isExiting = true  // Stop semua anti-escape
         showUnlock = false
-        ConfigStore.appendLog(this, "Unlocked by admin")
+        ConfigStore.appendLog(this, "Kiosk unlocked")
         clearWebData()
         lockTaskManager.stopLockTask(this)
         startActivity(

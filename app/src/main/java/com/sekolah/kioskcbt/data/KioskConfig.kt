@@ -15,6 +15,4 @@ data class KioskConfig(
     val apiUrl: String,
     val exitPassword: String,
     val expiresAt: Long,
-) {
-    fun isExpired(): Boolean = System.currentTimeMillis() > expiresAt
-}
+)

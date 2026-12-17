@@ -20,4 +20,8 @@ object AppConfig {
      * Endpoint API pengaturan kiosk.
      */
     const val API_SETTINGS_URL = "$CBT_HOST/api/kiosk/settings"
+
+    /** Status kunci sesi ruang untuk satu siswa (ID yayasan = `siswa.idperson`). */
+    fun sesiSiswaUrl(idYayasan: String): String =
+        "$CBT_HOST/api/sesi-ruangan/siswa/${java.net.URLEncoder.encode(idYayasan, "UTF-8")}"
 }

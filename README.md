@@ -3,7 +3,11 @@
 Aplikasi **Kiosk Browser untuk ujian CBT (Computer Based Test)** sekolah. Perangkat
 Android dikunci dalam mode kiosk saat ujian berlangsung — siswa hanya bisa mengakses
 halaman ujian, tidak bisa keluar, membuka aplikasi lain, atau menekan tombol navigasi.
-Guru membuka kunci dengan password yang di-fetch dari backend.
+
+Siswa login sekali dengan **ID yayasan** (disimpan lokal). Tombol "Start Ujian" hanya
+aktif saat sesi ruang siswa itu dibuka di portal. Selama sesi masih aktif, keluar dari
+kiosk butuh password pengawas dari backend; setelah sesi berakhir, exit tanpa password.
+Kiosk tidak pernah lepas sendiri, jadi siswa yang telat tetap bisa melanjutkan ujian.
 
 > Package: `com.sekolah.kioskcbt` · Min SDK 26 (Android 8.0) · Target SDK 34 (Android 14)
 
@@ -11,10 +15,15 @@ Guru membuka kunci dengan password yang di-fetch dari backend.
 
 ## Fitur
 
-- **Splash / bootstrap** — cek config + refresh password dari API saat startup.
-- **Landing page / Dashboard** — status perangkat & server, tombol "MULAI CBT".
+- **Splash / bootstrap** — cek config + refresh password exit dari API saat startup.
+- **Login siswa** — ID yayasan divalidasi ke API sesi-ruangan, disimpan sebagai profil.
+- **Dashboard** — profil siswa, status server & sesi (dicek tiap 20 detik), tombol
+  "Start Ujian" hanya aktif bila sesi dibuka; tombol Keluar untuk ganti akun.
+- **Exit sesuai sesi** — tombol exit cek API sesi: berakhir → keluar langsung; masih aktif
+  atau server tidak terjangkau → minta password pengawas. Exit tidak me-logout profil.
 - **Kiosk mode terkunci** — WebView fullscreen dengan banyak layer anti-escape.
-- **Unlock via password** — maks 3 percobaan, password dari backend + expiry.
+- **Password exit** — dipakai saat sesi masih aktif, maks 3 percobaan, password dari backend
+  (kosong/kedaluwarsa saat ujian dimulai = harus menunggu sesi berakhir).
 - **Zoom (pinch-to-zoom)** dan **pull-to-refresh** di halaman ujian.
 - **Anti screenshot** (`FLAG_SECURE`).
 
@@ -23,11 +32,11 @@ Guru membuka kunci dengan password yang di-fetch dari backend.
 Tiga Activity dengan alur linear:
 
 ```
-MainActivity (Splash)  ─▶  SetupActivity (Dashboard)  ─▶  KioskActivity (Exam Lock)
-     │                                                          │
-     │ config ada? ── ya ─▶ fetch API ──┐                       │
-     │ config null? ──▶ Setup           │                       │
-     └──────────────────────────────────┘              unlock (password) ─▶ Setup
+MainActivity (Splash) ─▶ SetupActivity ─────────────────────▶ KioskActivity (Exam Lock)
+                          │ profil null? → LoginScreen          │
+                          │ profil ada?  → DashboardScreen      │ tombol exit → cek sesi:
+                          │   Start aktif bila terkunci=true    │  berakhir    ─▶ Setup (tanpa password)
+                          └─────────────────────────────────────┘  masih aktif ─▶ password ─▶ Setup
 ```
 
 ### Struktur source
@@ -55,7 +64,8 @@ app/src/main/java/com/sekolah/kioskcbt/
     ├── theme/Theme.kt             # Material3 theme (navy/indigo)
     └── screens/
         ├── SplashScreen.kt
-        ├── DashboardScreen.kt     # Landing page
+        ├── LoginScreen.kt         # Login ID yayasan
+        ├── DashboardScreen.kt     # Landing page + status sesi
         ├── KioskScreen.kt         # WebView + exit button + pull-to-refresh
         └── UnlockScreen.kt        # Dialog password
 ```
@@ -82,6 +92,33 @@ Layer 8: Immersive sticky mode     (system bars tersembunyi)
 ---
 
 ## API Contract
+
+### Sesi ruang siswa
+
+```http
+GET https://cbt.smkdata.sch.id/api/sesi-ruangan/siswa/{idYayasan}
+Accept: application/json
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "siswa": { "id": 1248, "idperson": "230186", "nama": "..." },
+    "paket_ujian": { "id": 7, "nama": "ASAS Ganjil" },
+    "waktu_server": "2026-12-17T12:24:02+07:00",
+    "terkunci": false,
+    "alasan": "tidak_ada_sesi_hari_ini",
+    "sesi": []
+  }
+}
+```
+
+- `terkunci=true` → Start Ujian aktif / exit butuh password.
+- `terkunci=false` → Start mati / exit tanpa password.
+- HTTP 404 → ID yayasan tidak terdaftar.
+
+### Password exit (saat sesi aktif)
 
 ```http
 GET https://cbt.smkdata.sch.id/api/kiosk/settings

@@ -26,7 +26,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,9 +66,9 @@ import com.sekolah.kioskcbt.R
 import com.sekolah.kioskcbt.data.AppConfig
 import com.sekolah.kioskcbt.data.BackendApi
 import com.sekolah.kioskcbt.data.ConfigStore
-import com.sekolah.kioskcbt.data.KioskSettings
 import com.sekolah.kioskcbt.ui.theme.skadaAccents
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,23 +76,29 @@ import kotlinx.coroutines.withContext
 
 /** null = sedang cek, true = OK, false = gagal */
 private data class ServerStatus(
-    val cbtHostOnline: Boolean? = null,  // Server ujian reachable?
-    val apiPasswordOk: Boolean? = null,  // API mengembalikan password valid & belum expired?
-    val apiDetail: String? = null,       // Detail info ("Kedaluwarsa", "Password kosong", dll)
-    val settings: KioskSettings? = null, // Response API jika sukses
+    val cbtHostOnline: Boolean? = null, // Server ujian reachable?
+    val sesiAktif: Boolean? = null,     // API sesi-ruangan: terkunci=true?
+    val sesiDetail: String? = null,     // Alasan dari server bila belum aktif
 )
 
+private const val POLL_INTERVAL_MS = 20_000L
+
 /**
- * Landing page / Dashboard.
+ * Landing page / Dashboard siswa.
  *
- * Status card melakukan 2 pengecekan REAL:
- *   1. Server Ujian — HEAD request ke CBT host, cek apakah online.
- *   2. API Password — GET ke API settings, cek password valid & belum expired.
+ * Status dicek berkala tiap [POLL_INTERVAL_MS]:
+ *   1. Server Ujian — HEAD request ke CBT host.
+ *   2. Sesi Ujian  — `GET /api/sesi-ruangan/siswa/{idYayasan}`, aktif bila `terkunci=true`.
  *
- * Tombol "MULAI CBT" di tengah-tengah layar.
+ * Tombol "Start Ujian" hanya aktif bila keduanya OK.
  */
 @Composable
-fun DashboardScreen(onStartExam: () -> Unit) {
+fun DashboardScreen(
+    idYayasan: String,
+    nama: String,
+    onStartExam: () -> Unit,
+    onLogout: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -98,38 +106,29 @@ fun DashboardScreen(onStartExam: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf(ServerStatus()) }
 
-    // ── Pengecekan awal saat layar dibuka ──
-    LaunchedEffect(Unit) {
-        // 1. Cek server ujian (HEAD request)
+    /** Cek host + sesi, update [status]; return true bila siap ujian. */
+    suspend fun refresh(): Boolean {
         val hostOnline = BackendApi.checkCbtHost(AppConfig.CBT_HOST)
         status = status.copy(cbtHostOnline = hostOnline)
-
-        // 2. Cek API password
-        val result = withContext(Dispatchers.IO) {
-            BackendApi.fetchSettings(AppConfig.API_SETTINGS_URL)
-        }
-        result.onSuccess { settings ->
-            val passwordValid = settings.exitPassword.isNotBlank() && !settings.isExpired
-            val detail = when {
-                settings.isExpired -> "Kedaluwarsa"
-                settings.exitPassword.isBlank() -> "Password kosong"
-                else -> null
+        BackendApi.fetchSesiSiswa(idYayasan)
+            .onSuccess { sesi ->
+                status = status.copy(
+                    sesiAktif = sesi.terkunci,
+                    sesiDetail = BackendApi.formatAlasan(sesi.alasan).ifBlank { null },
+                )
             }
-            status = status.copy(
-                apiPasswordOk = passwordValid,
-                apiDetail = detail,
-                settings = settings,
-            )
-        }.onFailure { e ->
-            status = status.copy(
-                apiPasswordOk = false,
-                apiDetail = e.message,
-            )
+            .onFailure { e -> status = status.copy(sesiAktif = false, sesiDetail = e.message) }
+        return hostOnline && status.sesiAktif == true
+    }
+
+    LaunchedEffect(idYayasan) {
+        while (true) {
+            refresh()
+            delay(POLL_INTERVAL_MS)
         }
     }
 
-    // ── Apakah semua status OK? ──
-    val allReady = status.cbtHostOnline == true && status.apiPasswordOk == true
+    val allReady = status.cbtHostOnline == true && status.sesiAktif == true
 
     Box(
         modifier = Modifier
@@ -349,10 +348,35 @@ fun DashboardScreen(onStartExam: () -> Unit) {
                     contentScale = ContentScale.Crop,
                 )
 
+                // ── Profil siswa ──
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = nama.ifBlank { "-" },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "ID Yayasan: $idYayasan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onLogout, enabled = !isLoading) {
+                        Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.dashboard_btn_logout))
+                    }
+                }
+
                 // ══════════════════════════════════
                 // 3. STATUS CARD — REAL VALIDATION
                 // ══════════════════════════════════
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -397,13 +421,13 @@ fun DashboardScreen(onStartExam: () -> Unit) {
 
                         Spacer(Modifier.height(10.dp))
 
-                        // ── Row 2: API Password ──
+                        // ── Row 2: Sesi Ujian ──
                         StatusRow(
-                            icon = Icons.Filled.VpnKey,
-                            label = stringResource(R.string.dashboard_status_api_password),
-                            isOk = status.apiPasswordOk,
-                            okText = stringResource(R.string.dashboard_status_valid),
-                            failText = status.apiDetail
+                            icon = Icons.Filled.EventAvailable,
+                            label = stringResource(R.string.dashboard_status_sesi),
+                            isOk = status.sesiAktif,
+                            okText = stringResource(R.string.dashboard_status_sesi_open),
+                            failText = status.sesiDetail
                                 ?: stringResource(R.string.dashboard_status_invalid),
                         )
 
@@ -470,7 +494,7 @@ fun DashboardScreen(onStartExam: () -> Unit) {
                         .fillMaxWidth()
                         .height(56.dp),
                     shape = RoundedCornerShape(12.dp),
-                    enabled = !isLoading,
+                    enabled = !isLoading && allReady,
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.skadaAccents.cta,
@@ -487,74 +511,31 @@ fun DashboardScreen(onStartExam: () -> Unit) {
                         error = null
                         isLoading = true
                         scope.launch {
-                            // ═══ STEP 1: Cek URL ujian online ═══
-                            status = status.copy(cbtHostOnline = null) // reset → spinner
-                            val hostOnline = BackendApi.checkCbtHost(AppConfig.CBT_HOST)
-                            status = status.copy(cbtHostOnline = hostOnline)
-
-                            if (!hostOnline) {
-                                error = "Server ujian tidak dapat dijangkau. Pastikan perangkat terhubung ke jaringan."
-                                status = status.copy(apiPasswordOk = null, apiDetail = null, settings = null)
+                            // Cek ulang: status di layar bisa basi sampai 20 detik.
+                            if (!refresh()) {
+                                error = if (status.cbtHostOnline == false)
+                                    "Server ujian tidak dapat dijangkau. Pastikan perangkat terhubung ke jaringan."
+                                else "Sesi ujian belum dibuka untuk ID ini."
                                 isLoading = false
                                 return@launch
                             }
-
-                            // ═══ STEP 2: Cek API password valid ═══
-                            status = status.copy(apiPasswordOk = null) // reset → spinner
-                            val result = withContext(Dispatchers.IO) {
-                                BackendApi.fetchSettings(AppConfig.API_SETTINGS_URL)
-                            }
-
-                            result.onSuccess { settings ->
-                                when {
-                                    settings.isExpired -> {
-                                        status = status.copy(
-                                            apiPasswordOk = false,
-                                            apiDetail = "Kedaluwarsa",
-                                            settings = settings,
-                                        )
-                                        error = "Password di server sudah kedaluwarsa. Aktifkan di panel CBT."
-                                        isLoading = false
-                                    }
-                                    settings.exitPassword.isBlank() -> {
-                                        status = status.copy(
-                                            apiPasswordOk = false,
-                                            apiDetail = "Password kosong",
-                                            settings = settings,
-                                        )
-                                        error = "Password kosong. Set password di panel CBT."
-                                        isLoading = false
-                                    }
-                                    else -> {
-                                        // ═══ STEP 3: Semua OK → simpan & masuk kiosk ═══
-                                        status = status.copy(
-                                            apiPasswordOk = true,
-                                            apiDetail = null,
-                                            settings = settings,
-                                        )
-                                        val cbtUrl = BackendApi.extractCbtUrl(AppConfig.API_SETTINGS_URL)
-                                        withContext(Dispatchers.IO) {
-                                            ConfigStore.saveConfig(
-                                                context = context,
-                                                cbtUrl = cbtUrl,
-                                                apiUrl = AppConfig.API_SETTINGS_URL,
-                                                password = settings.exitPassword,
-                                                expiresAt = settings.expiresAt,
-                                            )
-                                            ConfigStore.appendLog(context, "Exam started: $cbtUrl")
-                                        }
-                                        isLoading = false
-                                        onStartExam()
-                                    }
-                                }
-                            }.onFailure { e ->
-                                status = status.copy(
-                                    apiPasswordOk = false,
-                                    apiDetail = e.message ?: "Gagal",
+                            // Password pengawas untuk exit saat sesi masih aktif. Gagal/kedaluwarsa → kosong
+                            // (exit baru bisa setelah sesi berakhir, tanpa password).
+                            val settings = BackendApi.fetchSettings(AppConfig.API_SETTINGS_URL).getOrNull()
+                                ?.takeUnless { it.isExpired }
+                            val cbtUrl = BackendApi.extractCbtUrl(AppConfig.API_SETTINGS_URL)
+                            withContext(Dispatchers.IO) {
+                                ConfigStore.saveConfig(
+                                    context = context,
+                                    cbtUrl = cbtUrl,
+                                    apiUrl = AppConfig.API_SETTINGS_URL,
+                                    password = settings?.exitPassword.orEmpty(),
+                                    expiresAt = settings?.expiresAt ?: 0L,
                                 )
-                                error = "Gagal terhubung ke server: ${e.message}"
-                                isLoading = false
+                                ConfigStore.appendLog(context, "Exam started: $idYayasan @ $cbtUrl")
                             }
+                            isLoading = false
+                            onStartExam()
                         }
                     },
                 ) {
@@ -585,7 +566,9 @@ fun DashboardScreen(onStartExam: () -> Unit) {
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = stringResource(R.string.dashboard_btn_start),
+                                text = stringResource(
+                                    if (allReady) R.string.dashboard_btn_start else R.string.dashboard_btn_waiting,
+                                ),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.5.sp,

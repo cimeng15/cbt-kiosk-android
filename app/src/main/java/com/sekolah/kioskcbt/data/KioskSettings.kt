@@ -14,3 +14,15 @@ data class KioskSettings(
     val expiresAt: Long,
     val isExpired: Boolean,
 )
+
+/**
+ * Response `GET /api/sesi-ruangan/siswa/{idYayasan}` (lihat [BackendApi.fetchSesiSiswa]).
+ *
+ * @param terkunci `true` bila siswa sedang punya sesi ujian aktif → kiosk wajib aktif.
+ * @param alasan   Kode alasan dari server, mis. `tidak_ada_sesi_hari_ini`.
+ */
+data class SesiSiswa(
+    val nama: String,
+    val terkunci: Boolean,
+    val alasan: String,
+)

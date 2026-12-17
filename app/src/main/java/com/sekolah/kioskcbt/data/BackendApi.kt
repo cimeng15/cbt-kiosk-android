@@ -72,6 +72,44 @@ object BackendApi {
         }
     }
 
+    /**
+     * Status sesi ruang untuk siswa [idYayasan].
+     * Response: `{ "success": true, "data": { "siswa": { "nama" }, "terkunci", "alasan" } }`.
+     * HTTP 404 = ID tidak terdaftar.
+     */
+    suspend fun fetchSesiSiswa(idYayasan: String): Result<SesiSiswa> = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL(AppConfig.sesiSiswaUrl(idYayasan)).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                when (val code = conn.responseCode) {
+                    HttpURLConnection.HTTP_OK -> Unit
+                    HttpURLConnection.HTTP_NOT_FOUND -> error("ID yayasan tidak terdaftar")
+                    else -> error("Server error: $code")
+                }
+                val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                val json = JSONObject(body)
+                if (!json.optBoolean("success", false)) error("API return success=false")
+                val data = json.optJSONObject("data") ?: error("Data kosong dari API")
+                SesiSiswa(
+                    nama = data.optJSONObject("siswa")?.optString("nama", "").orEmpty(),
+                    terkunci = data.optBoolean("terkunci", false),
+                    alasan = data.optString("alasan", ""),
+                )
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    /** `tidak_ada_sesi_hari_ini` → "Tidak ada sesi hari ini". */
+    fun formatAlasan(alasan: String): String =
+        alasan.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
     /** Parse `yyyy-MM-dd'T'HH:mm` (Asia/Jakarta) menjadi epoch millis. 0 jika gagal. */
     fun parseExpiry(expiresStr: String): Long =
         runCatching { dateFormat.parse(expiresStr)?.time ?: 0L }.getOrDefault(0L)

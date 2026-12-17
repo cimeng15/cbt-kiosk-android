@@ -20,6 +20,8 @@ object ConfigStore {
     private const val KEY_PASSWORD = "exit_password"
     private const val KEY_EXPIRES_AT = "expires_at"
     private const val KEY_LOG = "activity_log"
+    private const val KEY_ID_YAYASAN = "id_yayasan"
+    private const val KEY_NAMA = "nama_siswa"
 
     private const val MAX_LOG_LENGTH = 5000
 
@@ -66,6 +68,21 @@ object ConfigStore {
 
     fun clearConfig(context: Context) {
         prefs(context).edit().clear().apply()
+    }
+
+    /** Profil siswa: (ID yayasan, nama), atau null bila belum login. */
+    fun getProfile(context: Context): Pair<String, String>? {
+        val p = prefs(context)
+        val id = p.getString(KEY_ID_YAYASAN, null) ?: return null
+        return id to (p.getString(KEY_NAMA, "") ?: "")
+    }
+
+    fun saveProfile(context: Context, idYayasan: String, nama: String) {
+        prefs(context).edit().putString(KEY_ID_YAYASAN, idYayasan).putString(KEY_NAMA, nama).apply()
+    }
+
+    fun clearProfile(context: Context) {
+        prefs(context).edit().remove(KEY_ID_YAYASAN).remove(KEY_NAMA).apply()
     }
 
     /** Menambahkan baris log paling baru di atas, dibatasi [MAX_LOG_LENGTH] karakter. */
