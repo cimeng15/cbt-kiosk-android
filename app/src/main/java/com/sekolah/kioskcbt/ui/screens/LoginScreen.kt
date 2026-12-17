@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
  * Login siswa dengan ID yayasan. ID divalidasi ke API sesi-ruangan
  * (404 = tidak terdaftar), lalu disimpan lokal sebagai profil.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun LoginScreen(onLoggedIn: () -> Unit) {
     val context = LocalContext.current
